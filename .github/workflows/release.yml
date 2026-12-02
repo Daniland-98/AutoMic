@@ -2,11 +2,18 @@ name: Publish Windows release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*.*.*'
+    paths:
+      - .github/workflows/release.yml
 
 permissions:
   contents: write
+
+env:
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
 
 jobs:
   release:
@@ -15,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
 
       - name: Build AutoMic
@@ -22,14 +30,56 @@ jobs:
         run: |
           & .\build.ps1
           $version = (Get-Item -LiteralPath .\dist\AutoMic.exe).VersionInfo.ProductVersion
-          if ("v$version" -cne $env:GITHUB_REF_NAME) {
-            throw "Build version $version does not match tag $env:GITHUB_REF_NAME."
+          if ("v$version" -cne $env:RELEASE_TAG) {
+            throw "Build version $version does not match tag $env:RELEASE_TAG."
           }
 
       - name: Publish executable
-        shell: powershell
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME .\dist\AutoMic.exe --repo $env:GITHUB_REPOSITORY --verify-tag --title "AutoMic $env:GITHUB_REF_NAME" --notes-from-tag
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $api = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $tag = $env:RELEASE_TAG
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2026-03-10'
+          }
+          try {
+            $reference = Invoke-RestMethod "$api/git/ref/tags/$tag" -Headers $headers
+            $notes = 'Download AutoMic.exe for Windows x64.'
+            if ($reference.object.type -eq 'tag') {
+              $annotation = Invoke-RestMethod "$api/git/tags/$($reference.object.sha)" -Headers $headers
+              if ($annotation.message) { $notes = $annotation.message }
+            }
+
+            $release = (Invoke-RestMethod "$api/releases" -Headers $headers) |
+              Where-Object tag_name -EQ $tag | Select-Object -First 1
+            if ($null -eq $release) {
+              $body = @{ tag_name = $tag; name = "AutoMic $tag"; body = $notes; draft = $true }
+              $release = Invoke-RestMethod "$api/releases" -Headers $headers -Method Post `
+                -ContentType 'application/json; charset=utf-8' -Body ($body | ConvertTo-Json -Compress)
+            }
+
+            $asset = $release.assets | Where-Object name -EQ 'AutoMic.exe' | Select-Object -First 1
+            if ($null -eq $asset) {
+              $upload = $release.upload_url.Split('{')[0] + '?name=AutoMic.exe'
+              $asset = Invoke-RestMethod $upload -Headers $headers -Method Post `
+                -ContentType 'application/octet-stream' -InFile .\dist\AutoMic.exe
+            }
+            if ($asset.state -ne 'uploaded' -or $asset.size -le 0) {
+              throw 'GitHub did not accept the AutoMic executable.'
+            }
+            if ($release.draft) {
+              $release = Invoke-RestMethod "$api/releases/$($release.id)" -Headers $headers -Method Patch `
+                -ContentType 'application/json' -Body '{"draft":false}'
+            }
+            Write-Output $release.html_url
+          }
+          catch {
+            $reason = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+            $reason = $reason.Replace('%', '%25').Replace([string][char]13, '%0D').Replace([string][char]10, '%0A')
+            Write-Output "::error::$reason"
+            exit 1
+          }
