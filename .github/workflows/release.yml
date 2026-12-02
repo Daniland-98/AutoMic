@@ -1,0 +1,35 @@
+name: Publish Windows release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Build AutoMic
+        shell: powershell
+        run: |
+          & .\build.ps1
+          $version = (Get-Item -LiteralPath .\dist\AutoMic.exe).VersionInfo.ProductVersion
+          if ("v$version" -cne $env:GITHUB_REF_NAME) {
+            throw "Build version $version does not match tag $env:GITHUB_REF_NAME."
+          }
+
+      - name: Publish executable
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME .\dist\AutoMic.exe --repo $env:GITHUB_REPOSITORY --verify-tag --title "AutoMic $env:GITHUB_REF_NAME" --notes-from-tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
