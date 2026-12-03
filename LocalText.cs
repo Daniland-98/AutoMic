@@ -40,7 +40,7 @@ namespace AutoMic
         internal static readonly LocalText VirtualMode = new LocalText("Виртуальный кабель", "Virtual cable");
         internal static readonly LocalText Inputs = new LocalText("Микрофоны для автоматического выбора", "Microphones for automatic switching");
         internal static readonly LocalText Cable = new LocalText("Устройство воспроизведения виртуального кабеля", "Virtual cable playback device");
-        internal static readonly LocalText MuteBehavior = new LocalText("Когда выбранный микрофон сообщает о mute", "When a selected microphone reports mute");
+        internal static readonly LocalText MuteBehavior = new LocalText("Когда Windows сообщает о mute отмеченного микрофона", "When Windows reports a selected microphone is muted");
         internal static readonly LocalText SwitchOnMute = new LocalText("Перейти на другой микрофон", "Switch to another microphone");
         internal static readonly LocalText SilenceOnMute = new LocalText("Заглушить выход AutoMic", "Mute AutoMic output");
         internal static readonly LocalText WindowsHint = new LocalText(
@@ -59,6 +59,24 @@ namespace AutoMic
         internal static readonly LocalText Stop = new LocalText("Остановить", "Stop");
         internal static readonly LocalText Mute = new LocalText("Заглушить выход", "Mute output");
         internal static readonly LocalText Unmute = new LocalText("Включить выход", "Unmute output");
+        internal static readonly LocalText MuteShortcut = new LocalText("Горячая клавиша для mute — {0}", "Mute shortcut — {0}");
+        internal static readonly LocalText MuteShortcutVirtualOnly = new LocalText(
+            "Горячая клавиша mute действует в режиме «Виртуальный кабель».",
+            "The mute shortcut works in Virtual cable mode.");
+        internal static readonly LocalText MuteShortcutUnavailable = new LocalText(
+            "Горячая клавиша недоступна. Используй кнопку «Заглушить выход».",
+            "The mute shortcut is unavailable. Use the Mute output button.");
+        internal static readonly LocalText EditMuteShortcut = new LocalText("Назначить клавишу mute", "Set mute shortcut");
+        internal static readonly LocalText ResetMuteShortcut = new LocalText("По умолчанию", "Restore default");
+        internal static readonly LocalText ShortcutKey = new LocalText("Клавиша или сочетание", "Key or combination");
+        internal static readonly LocalText ShortcutConfirm = new LocalText("Назначить", "Assign");
+        internal static readonly LocalText Cancel = new LocalText("Отмена", "Cancel");
+        internal static readonly LocalText ShortcutCaptureHint = new LocalText(
+            "Нажми нужную клавишу или сочетание. Если выберешь одну клавишу, AutoMic займёт её, пока работает виртуальный кабель.",
+            "Press the key or combination you want. If you choose a single key, AutoMic reserves it while virtual cable mode is running.");
+        internal static readonly LocalText MuteShortcutBusy = new LocalText(
+            "Windows не может назначить {0}. Попробуй другую клавишу или сочетание.",
+            "Windows couldn't register {0}. Try a different key or combination.");
 
         internal static readonly LocalText SettingsSaved = new LocalText("Настройки сохранены.", "Settings saved.");
         internal static readonly LocalText ReadSettingsFailed = new LocalText("Не удалось прочитать настройки. {0}", "Couldn't read settings. {0}");
@@ -85,6 +103,7 @@ namespace AutoMic
         internal static readonly LocalText VirtualOutputUnavailable = new LocalText("Виртуальный выход недоступен. {0}", "Virtual output is unavailable. {0}");
         internal static readonly LocalText WindowsInputFailed = new LocalText("Windows не приняла выбранный вход. {0}", "Windows couldn't switch to the selected input. {0}");
         internal static readonly LocalText OutputMuted = new LocalText("Выход AutoMic заглушён.", "AutoMic output is muted.");
+        internal static readonly LocalText WindowsMutedInput = new LocalText("В Windows заглушён вход — {0}", "Windows has muted this input — {0}");
         internal static readonly LocalText WaitingForInput = new LocalText("Ожидаю доступный микрофон.", "Waiting for an available microphone.");
         internal static readonly LocalText RoutingToCable = new LocalText("Передаю звук в виртуальный кабель.", "Routing audio to the virtual cable.");
         internal static readonly LocalText SwitchingWindowsInput = new LocalText("Переключаю микрофон Windows.", "Switching the Windows microphone.");

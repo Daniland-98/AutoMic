@@ -20,8 +20,10 @@ namespace AutoMic
         private string applied;
         internal volatile LocalText Status = Texts.Connecting;
         internal volatile string ActiveName;
+        internal volatile string WindowsMutedInput;
         internal volatile bool OutputMuted;
         internal volatile bool ManualMute;
+        internal volatile bool MuteStopsOutput;
         internal volatile bool Finished;
 
         internal AudioEngine(Settings settings, bool muted)
@@ -29,6 +31,7 @@ namespace AutoMic
             this.settings = settings;
             ManualMute = muted;
             OutputMuted = muted;
+            MuteStopsOutput = settings.MuteStopsOutput;
             worker = new Thread(Run) { IsBackground = true, Name = "AutoMic audio" };
             worker.SetApartmentState(ApartmentState.MTA);
             worker.Start();
@@ -187,10 +190,13 @@ namespace AutoMic
         private void UpdateSelection(long now, string preferred, WindowsInput windows, LocalText deviceStatus)
         {
             bool muted = ManualMute;
+            bool muteStopsOutput = settings.UseVirtualOutput && MuteStopsOutput;
+            string windowsMutedInput = null;
             foreach (Microphone microphone in microphones)
             {
                 microphone.UpdateMute();
-                muted |= settings.MuteStopsOutput && microphone.Muted;
+                if (microphone.Muted && windowsMutedInput == null) windowsMutedInput = microphone.Device.Name;
+                muted |= muteStopsOutput && microphone.Muted;
             }
             muted &= settings.UseVirtualOutput;
             Microphone selected = selection.Choose(microphones, active, preferred, now);
@@ -198,7 +204,8 @@ namespace AutoMic
                 output.ChangeSource(selected == null ? null : selected.Stream);
             active = selected;
             OutputMuted = muted;
-            ActiveName = active == null ? null : active.Device.Name;
+            ActiveName = !muted && active != null ? active.Device.Name : null;
+            WindowsMutedInput = windowsMutedInput;
 
             if (windows != null && active != null && applied != active.Device.Id)
             {

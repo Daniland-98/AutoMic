@@ -16,6 +16,7 @@ namespace AutoMic
         internal const int MaxMicrophones = 62;
         public bool UseVirtualOutput;
         public bool MuteStopsOutput;
+        public int MuteHotkey;
         public string OutputId;
         public string Language = LocalText.Russian;
         public List<string> MicrophoneIds = new List<string>();
@@ -132,6 +133,7 @@ namespace AutoMic
         private readonly CheckBox startup = new CheckBox { AutoSize = true, Anchor = AnchorStyles.Left };
         private readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
         private readonly Label active = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
+        private readonly Label hotkeyStatus = new Label { Dock = DockStyle.Fill, AutoEllipsis = true };
         private readonly Label cableHint = new Label { Dock = DockStyle.Fill, AutoSize = true };
         private readonly Label languageCaption = Caption();
         private readonly Label modeCaption = Caption();
@@ -142,6 +144,8 @@ namespace AutoMic
         private readonly Button startStop = new Button { AutoSize = true };
         private readonly Button refresh = new Button { AutoSize = true };
         private readonly Button toggleMute = new Button { AutoSize = true };
+        private readonly Button editMuteShortcut = new Button { AutoSize = true };
+        private readonly Button resetMuteShortcut = new Button { AutoSize = true };
         private readonly ToolStripMenuItem traySettings = new ToolStripMenuItem();
         private readonly ToolStripMenuItem trayStart = new ToolStripMenuItem();
         private readonly ToolStripMenuItem trayMute = new ToolStripMenuItem();
@@ -154,8 +158,12 @@ namespace AutoMic
         private string appliedLanguage;
         private bool virtualActive;
         private bool exiting;
-        private bool hotkeyRegistered;
-        private const int MuteHotkey = 1;
+        private Keys registeredMuteShortcut;
+        private int registeredMuteHotkeyId;
+        private HotkeyDialog shortcutDialog;
+        private const Keys DefaultMuteShortcut = Keys.Control | Keys.Alt | Keys.M;
+        private const Keys FallbackMuteShortcut = DefaultMuteShortcut | Keys.Shift;
+        private const uint NoRepeat = 0x4000;
 
         internal SettingsWindow(Icon windowIcon, Icon trayIcon)
         {
@@ -163,8 +171,8 @@ namespace AutoMic
             Icon = windowIcon;
             Font = SystemFonts.MessageBoxFont;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(640, 532);
-            MinimumSize = new Size(550, 557);
+            ClientSize = new Size(640, 589);
+            MinimumSize = new Size(550, 614);
             AutoScaleMode = AutoScaleMode.Dpi;
 
             language.Items.AddRange(new object[] { "Русский", "English" });
@@ -172,7 +180,7 @@ namespace AutoMic
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, Padding = new Padding(18),
-                ColumnCount = 1, RowCount = 14
+                ColumnCount = 1, RowCount = 15
             };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             AddRow(layout, languageCaption, 22);
@@ -186,16 +194,21 @@ namespace AutoMic
             AddRow(layout, cableHint, 37);
             AddRow(layout, muteCaption, 22);
             AddRow(layout, mute, 32);
+            var shortcutControls = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+            shortcutControls.Controls.AddRange(new Control[] { editMuteShortcut, resetMuteShortcut });
+            AddRow(layout, shortcutControls, 35);
             AddRow(layout, startup, 28);
 
             var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
             controls.Controls.AddRange(new Control[] { startStop, apply, refresh, toggleMute });
             AddRow(layout, controls, 36);
-            var activity = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            var activity = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            activity.RowStyles.Add(new RowStyle(SizeType.Absolute, 19));
             activity.RowStyles.Add(new RowStyle(SizeType.Absolute, 19));
             activity.Controls.Add(active, 0, 0);
             activity.Controls.Add(status, 0, 1);
-            AddRow(layout, activity, 42);
+            activity.Controls.Add(hotkeyStatus, 0, 2);
+            AddRow(layout, activity, 64);
             Controls.Add(layout);
 
             var menu = new ContextMenuStrip();
@@ -216,6 +229,12 @@ namespace AutoMic
             trayExit.Click += (sender, args) => { exiting = true; Close(); };
             toggleMute.Click += (sender, args) => ToggleMute();
             trayMute.Click += (sender, args) => ToggleMute();
+            editMuteShortcut.Click += (sender, args) => EditMuteShortcut();
+            resetMuteShortcut.Click += (sender, args) =>
+            {
+                LocalText failure = SaveMuteShortcut(Keys.None);
+                if (failure != null) ValidationMessage(failure);
+            };
             statusTimer.Tick += (sender, args) => ShowState();
 
             LocalText loadError = null;
@@ -234,6 +253,7 @@ namespace AutoMic
             catch (Exception error) { windowStatus = Texts.ReadStartupFailed.Format(error.Message); }
             if (loadError != null) windowStatus = loadError;
             language.SelectionChangeCommitted += (sender, args) => CommitLanguage();
+            mute.SelectionChangeCommitted += (sender, args) => CommitMuteBehavior();
             startup.Click += (sender, args) => ChangeStartup();
             ShowState();
             statusTimer.Start();
@@ -267,6 +287,15 @@ namespace AutoMic
             }
         }
 
+        private void CommitMuteBehavior()
+        {
+            bool muteStopsOutput = mute.SelectedIndex == 1;
+            saved.MuteStopsOutput = muteStopsOutput;
+            if (engine != null && !engine.Finished) engine.MuteStopsOutput = muteStopsOutput;
+            try { saved.Save(); }
+            catch (Exception error) { ValidationMessage(Texts.SaveSettingsFailed.Format(error.Message)); }
+        }
+
         private void ApplyLanguage()
         {
             languageCaption.Text = Translate(Texts.Language);
@@ -274,6 +303,8 @@ namespace AutoMic
             inputsCaption.Text = Translate(Texts.Inputs);
             cableCaption.Text = Translate(Texts.Cable);
             muteCaption.Text = Translate(Texts.MuteBehavior);
+            editMuteShortcut.Text = Translate(Texts.EditMuteShortcut);
+            resetMuteShortcut.Text = Translate(Texts.ResetMuteShortcut);
             startup.Text = Translate(Texts.StartWithWindows);
             apply.Text = Translate(Texts.Save);
             refresh.Text = Translate(Texts.Refresh);
@@ -330,6 +361,7 @@ namespace AutoMic
                 Language = appliedLanguage,
                 UseVirtualOutput = mode.SelectedIndex == 1,
                 MuteStopsOutput = mute.SelectedIndex == 1,
+                MuteHotkey = saved.MuteHotkey,
                 OutputId = output == null ? null : output.Id,
                 MicrophoneIds = inputs.CheckedItems.Cast<AudioDevice>().Select(device => device.Id).ToList()
             };
@@ -392,6 +424,7 @@ namespace AutoMic
             cable.Enabled = isVirtual;
             mute.Enabled = isVirtual;
             cableHint.Text = Translate(isVirtual ? Texts.VirtualHint : Texts.WindowsHint);
+            UpdateMuteShortcutStatus();
         }
 
         private static LocalText ConfigurationError(Settings candidate)
@@ -462,7 +495,7 @@ namespace AutoMic
             virtualActive = next.UseVirtualOutput;
             engine = new AudioEngine(next, muted && virtualActive);
             if (virtualActive)
-                hotkeyRegistered = RegisterHotKey(Handle, MuteHotkey, 0x4003, (uint)Keys.M);
+                UseReservedMuteShortcut(ReserveMuteShortcut((Keys)next.MuteHotkey, 1), 1);
             ShowState();
         }
 
@@ -488,7 +521,12 @@ namespace AutoMic
             bool canMute = running && virtualActive;
             if (!canMute) ReleaseHotkey();
             bool muted = canMute && engine.ManualMute;
-            status.Text = Translate(engine == null ? windowStatus : engine.Status);
+            LocalText currentStatus = engine == null ? windowStatus : engine.Status;
+            string windowsMutedInput = running ? engine.WindowsMutedInput : null;
+            if (windowsMutedInput != null && (currentStatus == Texts.RoutingToCable ||
+                currentStatus == Texts.SwitchingWindowsInput || currentStatus == Texts.WaitingForInput))
+                status.Text = string.Format(Translate(Texts.WindowsMutedInput), windowsMutedInput);
+            else status.Text = Translate(currentStatus);
             active.Text = running && engine.ActiveName != null
                 ? string.Format(Translate(Texts.Source), engine.ActiveName) : Translate(Texts.NoSource);
             string action = Translate(running ? Texts.Stop : Texts.Start);
@@ -496,7 +534,7 @@ namespace AutoMic
             startStop.Text = trayStart.Text = action;
             toggleMute.Text = trayMute.Text = muteAction;
             toggleMute.Enabled = trayMute.Enabled = canMute;
-            trayMute.ShortcutKeyDisplayString = hotkeyRegistered ? "Ctrl+Alt+M" : "";
+            UpdateMuteShortcutStatus();
             string tooltip = "AutoMic · " + (!running ? Translate(Texts.StoppedShort) :
                 engine.OutputMuted ? Translate(Texts.MutedShort) : engine.ActiveName ?? Translate(Texts.WaitingShort));
             if (tooltip.Length > 63) tooltip = tooltip.Substring(0, 63);
@@ -510,16 +548,100 @@ namespace AutoMic
             Activate();
         }
 
+        private void UpdateMuteShortcutStatus()
+        {
+            if (saved == null) return;
+            bool runningVirtual = engine != null && !engine.Finished && virtualActive;
+            Keys configured = (Keys)saved.MuteHotkey;
+            Keys displayed = registeredMuteShortcut != Keys.None ? registeredMuteShortcut :
+                configured != Keys.None ? configured : DefaultMuteShortcut;
+            trayMute.ShortcutKeyDisplayString = registeredMuteShortcut == Keys.None ? "" : HotkeyDialog.Display(registeredMuteShortcut);
+            resetMuteShortcut.Enabled = configured != Keys.None;
+            if (runningVirtual && registeredMuteShortcut == Keys.None)
+                hotkeyStatus.Text = Translate(Texts.MuteShortcutUnavailable);
+            else if (!runningVirtual && mode.SelectedIndex == 0)
+                hotkeyStatus.Text = Translate(Texts.MuteShortcutVirtualOnly);
+            else hotkeyStatus.Text = string.Format(Translate(Texts.MuteShortcut), HotkeyDialog.Display(displayed));
+        }
+
+        private void EditMuteShortcut()
+        {
+            Keys current = (Keys)saved.MuteHotkey;
+            if (current == Keys.None)
+                current = registeredMuteShortcut == Keys.None ? DefaultMuteShortcut : registeredMuteShortcut;
+            using (var dialog = new HotkeyDialog(appliedLanguage, current, SaveMuteShortcut))
+            {
+                shortcutDialog = dialog;
+                try { dialog.ShowDialog(this); }
+                finally { shortcutDialog = null; }
+            }
+        }
+
+        private LocalText SaveMuteShortcut(Keys requested)
+        {
+            bool runningVirtual = engine != null && !engine.Finished && virtualActive;
+            int id = registeredMuteHotkeyId == 1 ? 2 : 1;
+            Keys reserved = runningVirtual || requested != Keys.None ? ReserveMuteShortcut(requested, id) : Keys.None;
+            if (requested != Keys.None && reserved == Keys.None)
+                return Texts.MuteShortcutBusy.Format(HotkeyDialog.Display(requested));
+            bool hasNewRegistration = reserved != Keys.None && reserved != registeredMuteShortcut;
+
+            int previous = saved.MuteHotkey;
+            saved.MuteHotkey = (int)requested;
+            try { saved.Save(); }
+            catch (Exception error)
+            {
+                saved.MuteHotkey = previous;
+                if (hasNewRegistration) UnregisterHotKey(Handle, id);
+                return Texts.SaveSettingsFailed.Format(error.Message);
+            }
+
+            if (runningVirtual) UseReservedMuteShortcut(reserved, id);
+            else if (hasNewRegistration) UnregisterHotKey(Handle, id);
+            UpdateMuteShortcutStatus();
+            return null;
+        }
+
+        private Keys ReserveMuteShortcut(Keys requested, int id)
+        {
+            if (requested != Keys.None) return TryReserveMuteShortcut(requested, id) ? requested : Keys.None;
+            if (TryReserveMuteShortcut(DefaultMuteShortcut, id)) return DefaultMuteShortcut;
+            return TryReserveMuteShortcut(FallbackMuteShortcut, id) ? FallbackMuteShortcut : Keys.None;
+        }
+
+        private bool TryReserveMuteShortcut(Keys shortcut, int id)
+        {
+            if (shortcut == registeredMuteShortcut) return true;
+            uint modifiers = NoRepeat;
+            if ((shortcut & Keys.Alt) != 0) modifiers |= 0x0001;
+            if ((shortcut & Keys.Control) != 0) modifiers |= 0x0002;
+            if ((shortcut & Keys.Shift) != 0) modifiers |= 0x0004;
+            return RegisterHotKey(Handle, id, modifiers, (uint)(shortcut & Keys.KeyCode));
+        }
+
+        private void UseReservedMuteShortcut(Keys shortcut, int id)
+        {
+            if (shortcut == registeredMuteShortcut) return;
+            ReleaseHotkey();
+            registeredMuteShortcut = shortcut;
+            if (shortcut != Keys.None) registeredMuteHotkeyId = id;
+        }
+
         private void ReleaseHotkey()
         {
-            if (!hotkeyRegistered) return;
-            UnregisterHotKey(Handle, MuteHotkey);
-            hotkeyRegistered = false;
+            if (registeredMuteHotkeyId == 0) return;
+            if (IsHandleCreated) UnregisterHotKey(Handle, registeredMuteHotkeyId);
+            registeredMuteHotkeyId = 0;
+            registeredMuteShortcut = Keys.None;
         }
 
         protected override void WndProc(ref Message message)
         {
-            if (message.Msg == 0x0312 && message.WParam.ToInt32() == MuteHotkey) ToggleMute();
+            if (message.Msg == 0x0312 && registeredMuteHotkeyId != 0 && message.WParam.ToInt32() == registeredMuteHotkeyId)
+            {
+                if (shortcutDialog == null) ToggleMute();
+                else shortcutDialog.CaptureRegisteredShortcut(registeredMuteShortcut);
+            }
             else base.WndProc(ref message);
         }
 

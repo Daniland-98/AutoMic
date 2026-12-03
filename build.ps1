@@ -11,7 +11,7 @@ $executable = Join-Path $OutputDirectory 'AutoMic.exe'
 $icon = Join-Path $PSScriptRoot 'AutoMic.ico'
 $trayIcon = Join-Path $PSScriptRoot 'AutoMic-tray.ico'
 $license = Join-Path $PSScriptRoot 'LICENSE'
-$sources = @('AssemblyInfo.cs', 'Program.cs', 'AudioEngine.cs', 'CoreAudio.cs', 'LocalText.cs') | ForEach-Object {
+$sources = @('AssemblyInfo.cs', 'Program.cs', 'AudioEngine.cs', 'CoreAudio.cs', 'LocalText.cs', 'HotkeyDialog.cs') | ForEach-Object {
     Join-Path $PSScriptRoot $_
 }
 $options = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/unsafe', '/codepage:65001',
